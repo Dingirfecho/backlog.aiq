@@ -36,55 +36,41 @@ Columns (exact header names — case-insensitive, spaces become underscores):
 
 See `sample-data.csv` for a full example with two demo clients (`acme-x7k2` and `nordic-m3p9`).
 
-## Setup (one-time, ~30 minutes)
+## Setup (one-time, ~20 minutes)
 
 ### 1. Create the Google Sheet
 
-1. Copy `sample-data.csv` contents into a new Google Sheet.
-2. **File → Share → Publish to web**.
-3. Select the sheet → **Comma-separated values (.csv)** → **Publish**.
-4. Copy the URL it gives you. It looks like:
+1. Copy `sample-data.csv` contents into a new Google Sheet (or upload it via **File → Import → Replace spreadsheet**).
+2. **File → Share → Share with others → General access → Anyone with the link → Viewer**. This is what the gviz endpoint needs to read the sheet. The sheet stays editable by you; viewers only get read access via the URL.
+3. Copy the sheet ID from the editor URL — it's the long string between `/d/` and `/edit`:
    ```
-   https://docs.google.com/spreadsheets/d/e/2PACX-1vXXXXXX/pub?output=csv
+   https://docs.google.com/spreadsheets/d/<THIS-IS-THE-ID>/edit#gid=0
    ```
-   Note: the sheet stays editable by you in Drive. Publishing only exposes a read-only CSV. Do not share the Drive edit link with clients.
 
 ### 2. Wire the URL into `index.html`
 
-Open `index.html`, find this block near line ~155:
+Open `index.html`, find the `CONFIG` block near line 137:
 
 ```js
 const CONFIG = {
-  csvUrl: 'https://docs.google.com/spreadsheets/d/PLACEHOLDER_SHEET_ID/pub?output=csv',
+  csvUrl: 'https://docs.google.com/spreadsheets/d/<SHEET_ID>/gviz/tq?tqx=out:csv',
   defaultClient: null
 };
 ```
 
-Replace the URL with the one from step 1. Commit.
+Replace `<SHEET_ID>` with the ID from step 1. Why this endpoint and not `pub?output=csv`? Because gviz sends `Access-Control-Allow-Origin: *`, so the browser allows `fetch()` from any origin. The publish-to-web CSV does not, and breaks with a CORS error.
 
 ### 3. Deploy via GitHub Pages
 
 1. Push to `https://github.com/Dingirfecho/backlog.aiq`.
 2. **Settings → Pages → Source: Deploy from a branch → main → / (root)**.
-3. The default URL will be `https://dingirfecho.github.io/backlog.aiq/`.
-
-### 4. (Optional) Custom subdomain
-
-1. Decide on a subdomain. The `CNAME` file in this repo is set to `backlog.ai-q.fit` — change it if you want something else.
-2. In Namecheap (Domain List → ai-q.fit → Advanced DNS), add a CNAME record:
-   ```
-   Type:  CNAME
-   Host:  backlog
-   Value: dingirfecho.github.io.
-   TTL:   Automatic
-   ```
-3. In **GitHub repo Settings → Pages**, set the custom domain to `backlog.ai-q.fit` and enable **Enforce HTTPS** once the cert provisions (5–15 min).
+3. Live at `https://dingirfecho.github.io/backlog.aiq/`.
 
 ## Daily workflow
 
-- Add a new client: pick a slug (e.g. `clientname-r4k8` — use a short random suffix to avoid guessing), add their first row in the sheet, and send them `https://backlog.ai-q.fit/?client=clientname-r4k8`.
-- Update an item: edit the row in the sheet. The published CSV refreshes within ~5 minutes. Clients always see the latest.
-- Add notes/owners/dates: update the row. No deploy needed.
+- **Add a new client**: pick a slug (e.g. `acme-x7k2` — short random suffix avoids guessing), add their first row in the sheet, and send them `https://dingirfecho.github.io/backlog.aiq/?client=acme-x7k2`.
+- **Update an item**: edit the row in the sheet. The gviz endpoint reflects changes within seconds (much faster than `pub?output=csv`, which can lag 5+ min). Clients see the latest on next page load.
+- **Add notes/owners/dates**: update the row. No deploy needed.
 
 ## Local testing
 
@@ -96,7 +82,7 @@ python -m http.server 8000
 # then visit http://localhost:8000/?client=acme-x7k2
 ```
 
-While `csvUrl` is still the `PLACEHOLDER_SHEET_ID`, the page loads `sample-data.csv` instead. This lets you preview the UI before connecting a real sheet.
+The page will fetch the live Google Sheet, so the data you see locally matches what clients see.
 
 ## Design
 

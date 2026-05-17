@@ -135,9 +135,12 @@
    ============================================================== */
 
 const CONFIG = {
-  // Replace with your published-CSV URL (File → Share → Publish to web → CSV).
-  // For local testing, this falls back to sample-data.csv if the URL is the placeholder.
-  csvUrl: 'https://docs.google.com/spreadsheets/d/PLACEHOLDER_SHEET_ID/pub?output=csv',
+  // Google Sheets data sources, tried in order. Whichever one returns valid
+  // CSV with CORS allowed wins. Both endpoints serve the same data.
+  //   - gviz/tq?tqx=out:csv  → uses the raw sheet ID (from Drive URL)
+  //   - pub?output=csv       → uses the published-to-web ID (different ID)
+  sheetId: '1ndeA6cSEnz7F-YBSLwljhRhEH9EKrw5E-vkAl8ilf78',
+  publishedCsvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ7otxVZA01_qqMuTe4gvI1WDkbO_Y2R0xXsbgmHnLCPZOW-DM2TAPsz1TD_AvOhB04OPxQ_Xem1AcV/pub?output=csv',
   defaultClient: null
 };
 
@@ -163,23 +166,65 @@ let currentView = 'list';
 })();
 
 async function loadData(){
-  try {
-    const url = CONFIG.csvUrl.includes('https://docs.google.com/spreadsheets/d/e/2PACX-1vQ7otxVZA01_qqMuTe4gvI1WDkbO_Y2R0xXsbgmHnLCPZOW-DM2TAPsz1TD_AvOhB04OPxQ_Xem1AcV/pub?output=csv') ? 'sample-data.csv' : CONFIG.csvUrl;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const csv = await res.text();
-    const rows = parseCSV(csv);
-    allItems = normalizeRows(rows).filter(r => (r.client || '').toLowerCase() === clientSlug);
-    if (allItems.length === 0){
-      renderError('Sin iniciativas', 'No encontramos iniciativas para este cliente. Si creés que es un error, contactá a tu consultor.');
+  // Try multiple endpoints in order. CORS support on Google Sheets varies by
+  // endpoint and by sheet sharing state, so we try the most-likely-to-work
+  // ones in sequence.
+  const urls = [
+    `https://docs.google.com/spreadsheets/d/${CONFIG.sheetId}/gviz/tq?tqx=out:csv`,
+    `https://docs.google.com/spreadsheets/d/${CONFIG.sheetId}/export?format=csv`,
+    CONFIG.publishedCsvUrl
+  ].filter(Boolean);
+
+  let lastErr = null;
+  let sawPermissionError = false;
+  for (const url of urls){
+    try {
+      const res = await fetch(url, { redirect: 'follow' });
+      if (res.status === 403 || res.status === 404) sawPermissionError = true;
+      if (!res.ok) { lastErr = new Error('HTTP ' + res.status + ' at ' + url); continue; }
+      const csv = await res.text();
+      // Basic sanity check: the response should be CSV-like, not an HTML error page.
+      if (csv.startsWith('<') || csv.length < 20){
+        lastErr = new Error('Non-CSV response from ' + url);
+        continue;
+      }
+      await processCsv(csv);
       return;
+    } catch (err) {
+      // A TypeError on a Google Sheets URL almost always means the browser
+      // blocked the response under CORS — which happens when the sheet isn't
+      // shared as "Anyone with the link". (The 403 status is invisible to us
+      // in that case; we only see "Failed to fetch".)
+      if (err && err.name === 'TypeError' && url.includes('docs.google.com')) {
+        sawPermissionError = true;
+      }
+      lastErr = err;
     }
-    clientDisplayName = allItems[0].client_name || clientSlug.replace(/-/g,' ').replace(/\b\w/g, c => c.toUpperCase());
-    renderApp();
-  } catch (err){
-    console.error(err);
-    renderError('No se pudo cargar', 'Hubo un problema al recuperar los datos. Verificá tu conexión o intentá nuevamente en unos minutos.');
   }
+
+  console.error('All endpoints failed. Last error:', lastErr);
+  if (sawPermissionError){
+    renderError(
+      'Hoja no accesible',
+      'La hoja de cálculo no está compartida públicamente. En Google Sheets: Compartir → Acceso general → "Cualquiera con el enlace · Lector".'
+    );
+  } else {
+    renderError(
+      'No se pudo cargar',
+      'Hubo un problema al recuperar los datos. Verificá tu conexión o intentá nuevamente en unos minutos.'
+    );
+  }
+}
+
+async function processCsv(csv){
+  const rows = parseCSV(csv);
+  allItems = normalizeRows(rows).filter(r => (r.client || '').toLowerCase() === clientSlug);
+  if (allItems.length === 0){
+    renderError('Sin iniciativas', 'No encontramos iniciativas para este cliente. Si creés que es un error, contactá a tu consultor.');
+    return;
+  }
+  clientDisplayName = allItems[0].client_name || clientSlug.replace(/-/g,' ').replace(/\b\w/g, c => c.toUpperCase());
+  renderApp();
 }
 
 function parseCSV(text){
