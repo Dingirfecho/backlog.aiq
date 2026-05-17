@@ -164,7 +164,7 @@ let currentView = 'list';
 
 async function loadData(){
   try {
-    const url = CONFIG.csvUrl.includes('PLACEHOLDER_SHEET_ID') ? 'sample-data.csv' : CONFIG.csvUrl;
+    const url = CONFIG.csvUrl.includes('https://docs.google.com/spreadsheets/d/e/2PACX-1vQ7otxVZA01_qqMuTe4gvI1WDkbO_Y2R0xXsbgmHnLCPZOW-DM2TAPsz1TD_AvOhB04OPxQ_Xem1AcV/pub?output=csv') ? 'sample-data.csv' : CONFIG.csvUrl;
     const res = await fetch(url);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const csv = await res.text();
